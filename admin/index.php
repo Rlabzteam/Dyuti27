@@ -320,7 +320,8 @@ if (!$pdo) {
 
 // Parse Search & Filters
 $search = isset($_GET['search']) ? trim($_GET['search']) : '';
-$statusFilter = isset($_GET['status']) ? trim($_GET['status']) : 'all';
+$paidUniqueOnly = isset($_GET['paid_unique']) && $_GET['paid_unique'] === '1';
+$statusFilter = $paidUniqueOnly ? 'success' : (isset($_GET['status']) ? trim($_GET['status']) : 'all');
 $categoryFilter = isset($_GET['category']) ? trim($_GET['category']) : 'all';
 $partFilter = isset($_GET['part_type']) ? trim($_GET['part_type']) : 'all';
 
@@ -347,7 +348,11 @@ if ($search !== '') {
     $params[':s_order'] = $like;
 }
 
-if ($statusFilter !== 'all' && $statusFilter !== '') {
+if ($paidUniqueOnly) {
+    $where[] = "LOWER(payment_status) IN ('success', 'paid', 'captured', 'confirmed')";
+    $where[] = "full_name IS NOT NULL AND TRIM(full_name) != ''";
+    $where[] = "email IS NOT NULL AND TRIM(email) != ''";
+} elseif ($statusFilter !== 'all' && $statusFilter !== '') {
     if ($statusFilter === 'success') {
         $where[] = "LOWER(payment_status) IN ('success', 'paid', 'captured', 'confirmed')";
     } elseif ($statusFilter === 'pending') {
@@ -390,11 +395,65 @@ $sql = "SELECT * FROM registrations";
 if (!empty($where)) {
     $sql .= " WHERE " . implode(' AND ', $where);
 }
-$sql .= " ORDER BY id DESC LIMIT 500";
+$sql .= " ORDER BY id DESC";
+if (!$paidUniqueOnly) {
+    $sql .= " LIMIT 500";
+}
 
 $stmt = $pdo->prepare($sql);
 $stmt->execute($params);
-$registrations = $stmt->fetchAll(PDO::FETCH_ASSOC);
+$rawRegistrations = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+$duplicatesExcluded = 0;
+if ($paidUniqueOnly) {
+    $registrations = array();
+    $seenEmails = array();
+    $seenPhones = array();
+    foreach ($rawRegistrations as $row) {
+        $pSt = strtolower(trim(isset($row['payment_status']) ? $row['payment_status'] : ''));
+        if (!in_array($pSt, array('success', 'paid', 'captured', 'confirmed'))) {
+            $duplicatesExcluded++;
+            continue;
+        }
+        $rName = trim(isset($row['full_name']) ? $row['full_name'] : '');
+        $rEmail = strtolower(trim(isset($row['email']) ? $row['email'] : ''));
+        if ($rName === '' || $rEmail === '' || !filter_var($rEmail, FILTER_VALIDATE_EMAIL)) {
+            $duplicatesExcluded++;
+            continue;
+        }
+        if (isset($seenEmails[$rEmail])) {
+            $duplicatesExcluded++;
+            continue;
+        }
+        $phoneDigits = preg_replace('/\D/', '', isset($row['phone']) ? $row['phone'] : '');
+        $phoneLast10 = strlen($phoneDigits) >= 10 ? substr($phoneDigits, -10) : '';
+        if (!empty($phoneLast10) && isset($seenPhones[$phoneLast10])) {
+            $duplicatesExcluded++;
+            continue;
+        }
+        $seenEmails[$rEmail] = true;
+        if (!empty($phoneLast10)) {
+            $seenPhones[$phoneLast10] = true;
+        }
+        $registrations[] = $row;
+    }
+} else {
+    $registrations = $rawRegistrations;
+}
+
+// URL helpers preserving current filters
+$baseFilterParams = array();
+if ($search !== '') $baseFilterParams['search'] = $search;
+if ($categoryFilter !== 'all' && $categoryFilter !== '') $baseFilterParams['category'] = $categoryFilter;
+if ($partFilter !== 'all' && $partFilter !== '') $baseFilterParams['part_type'] = $partFilter;
+
+$paidUniqueToggleUrl = 'index.php?' . http_build_query(array_merge($baseFilterParams, array(
+    'paid_unique' => '1',
+    'status'      => 'success'
+)));
+$showAllRecordsUrl = empty($baseFilterParams)
+    ? 'index.php'
+    : ('index.php?' . http_build_query($baseFilterParams));
 
 // Export URL with current active filters
 $exportQuery = http_build_query(array(
@@ -436,10 +495,31 @@ $exportUrl = 'export.php?' . $exportQuery;
       </div>
     </div>
 
-    <div class="flex items-center gap-2.5 sm:gap-4">
-      <!-- Direct Excel Export Button (Paid Only • Deduplicated) -->
+    <div class="flex flex-wrap items-center gap-2 sm:gap-3">
+      <!-- Toggle Button: Show Paid Delegates Only (Deduplicated) -->
+      <?php if ($paidUniqueOnly): ?>
+        <a href="<?php echo htmlspecialchars($showAllRecordsUrl); ?>"
+           title="Return to full list including pending, failed, and all entries"
+           class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-xs tracking-wide transition-all shadow-md active:scale-95">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M4 6h16M4 12h16M4 18h16"/>
+          </svg>
+          <span>Showing Paid Only (Unique) &bull; Show All</span>
+        </a>
+      <?php else: ?>
+        <a href="<?php echo htmlspecialchars($paidUniqueToggleUrl); ?>"
+           title="Show only delegates who have completed payment (no duplicates)"
+           class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs tracking-wide transition-all shadow-md shadow-sky-900/30 active:scale-95">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>
+          </svg>
+          <span>Paid Only (No Duplicates)</span>
+        </a>
+      <?php endif; ?>
+
+      <!-- Direct Excel Export Button (Paid Only • Deduplicated • All Fields) -->
       <a href="<?php echo htmlspecialchars($exportUrl); ?>"
-         title="Download confirmed paid delegates only (duplicates excluded)"
+         title="Download confirmed paid delegates with all fields in Excel (.xlsx) format (duplicates excluded)"
          class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs tracking-wide transition-all shadow-md shadow-emerald-900/30 active:scale-95">
         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
@@ -513,6 +593,7 @@ $exportUrl = 'export.php?' . $exportQuery;
     <!-- Search & Filter Controls Card -->
     <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 shadow-lg">
       <form method="GET" action="index.php" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5 items-end">
+        <input type="hidden" id="paid_unique_input" name="paid_unique" value="<?php echo $paidUniqueOnly ? '1' : '0'; ?>">
         
         <!-- Search Keyword Input -->
         <div class="lg:col-span-2">
@@ -531,6 +612,7 @@ $exportUrl = 'export.php?' . $exportQuery;
         <div>
           <label for="status" class="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1.5">Payment Status</label>
           <select id="status" name="status"
+                  onchange="var pu = document.getElementById('paid_unique_input'); if (pu && this.value !== 'success') pu.value = '0';"
                   class="w-full px-3 py-2.5 bg-slate-950 border border-slate-700/80 rounded-xl text-white text-xs font-medium focus:outline-none focus:border-amber-400">
             <option value="all" <?php echo ($statusFilter === 'all') ? 'selected' : ''; ?>>All Statuses</option>
             <option value="success" <?php echo ($statusFilter === 'success') ? 'selected' : ''; ?>>Confirmed / Paid</option>
@@ -558,7 +640,7 @@ $exportUrl = 'export.php?' . $exportQuery;
                   class="flex-1 py-2.5 px-4 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs rounded-xl transition-all shadow-md active:scale-95 text-center">
             Apply Filters
           </button>
-          <?php if ($search !== '' || $statusFilter !== 'all' || $categoryFilter !== 'all' || $partFilter !== 'all'): ?>
+          <?php if ($search !== '' || $statusFilter !== 'all' || $categoryFilter !== 'all' || $partFilter !== 'all' || $paidUniqueOnly): ?>
             <a href="index.php" title="Clear Filters"
                class="p-2.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl transition-colors border border-slate-700">
               <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -576,26 +658,64 @@ $exportUrl = 'export.php?' . $exportQuery;
       
       <!-- Table Header & Counter -->
       <div class="p-4 sm:p-5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3">
-        <div class="flex items-center gap-2">
-          <h2 class="text-sm sm:text-base font-bold text-white">Participant Registrations</h2>
-          <span class="px-2.5 py-0.5 rounded-full bg-slate-800 border border-slate-700 text-[11px] font-bold text-slate-300">
-            Showing <?php echo count($registrations); ?> record<?php echo count($registrations) === 1 ? '' : 's'; ?>
+        <div class="flex flex-wrap items-center gap-2">
+          <h2 class="text-sm sm:text-base font-bold text-white">
+            <?php echo $paidUniqueOnly ? 'Confirmed Paid Delegates (Unique &bull; No Duplicates)' : 'Participant Registrations'; ?>
+          </h2>
+          <span class="px-2.5 py-0.5 rounded-full <?php echo $paidUniqueOnly ? 'bg-emerald-950 border-emerald-700 text-emerald-300' : 'bg-slate-800 border-slate-700 text-slate-300'; ?> border text-[11px] font-bold">
+            Showing <?php echo count($registrations); ?> <?php echo $paidUniqueOnly ? 'unique paid delegate' : 'record'; ?><?php echo count($registrations) === 1 ? '' : 's'; ?>
           </span>
+          <?php if ($paidUniqueOnly && $duplicatesExcluded > 0): ?>
+            <span class="px-2.5 py-0.5 rounded-full bg-amber-950/70 border border-amber-700/60 text-[11px] font-semibold text-amber-300">
+              <?php echo $duplicatesExcluded; ?> duplicate / invalid row<?php echo $duplicatesExcluded === 1 ? '' : 's'; ?> hidden
+            </span>
+          <?php endif; ?>
         </div>
         
-        <div class="text-xs text-slate-400 flex items-center gap-2">
-          <span class="inline-flex items-center gap-1 text-emerald-400 font-semibold"><span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> Excel export auto-deduplicates &amp; exports paid delegates only</span>
+        <div class="flex flex-wrap items-center gap-2">
+          <?php if (!$paidUniqueOnly): ?>
+            <a href="<?php echo htmlspecialchars($paidUniqueToggleUrl); ?>"
+               class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-600/90 hover:bg-sky-500 text-white font-bold text-xs transition-all shadow-sm">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>
+              </svg>
+              <span>Show Paid Only (No Duplicates)</span>
+            </a>
+          <?php else: ?>
+            <a href="<?php echo htmlspecialchars($showAllRecordsUrl); ?>"
+               class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-bold text-xs transition-all">
+              <span>Show All Registrations</span>
+            </a>
+          <?php endif; ?>
+
+          <a href="<?php echo htmlspecialchars($exportUrl); ?>"
+             class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs transition-all shadow-sm">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+            </svg>
+            <span>Download Excel (.xlsx — All Fields)</span>
+          </a>
         </div>
       </div>
+
+      <?php if ($paidUniqueOnly): ?>
+        <div class="px-4 sm:px-5 py-3 bg-emerald-950/40 border-b border-emerald-900/50 flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-200">
+          <div class="flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full bg-emerald-400 shrink-0"></span>
+            <span>Showing <strong>paid delegates only</strong> with duplicate email/phone submissions removed. Click <strong>Download Excel (.xlsx — All Fields)</strong> to export this exact list with every field.</span>
+          </div>
+        </div>
+      <?php endif; ?>
 
       <!-- Responsive Table Container -->
       <div class="overflow-x-auto">
         <table class="w-full text-left text-xs border-collapse">
           <thead>
             <tr class="bg-slate-950/70 border-b border-slate-800 text-slate-400 uppercase tracking-wider font-bold text-[10px]">
-              <th class="py-3 px-3 whitespace-nowrap">#</th>
+              <th class="py-3 px-3 whitespace-nowrap">DB ID</th>
               <th class="py-3 px-3 whitespace-nowrap">App ID</th>
               <th class="py-3 px-3 whitespace-nowrap">Registered</th>
+              <th class="py-3 px-3 whitespace-nowrap">Updated</th>
               <th class="py-3 px-3 whitespace-nowrap">Title</th>
               <th class="py-3 px-3 whitespace-nowrap">Full Name</th>
               <th class="py-3 px-3 whitespace-nowrap">Designation</th>
@@ -608,24 +728,30 @@ $exportUrl = 'export.php?' . $exportQuery;
               <th class="py-3 px-3 whitespace-nowrap">Email</th>
               <th class="py-3 px-3 whitespace-nowrap">Category</th>
               <th class="py-3 px-3 whitespace-nowrap">Participation</th>
-              <th class="py-3 px-3 whitespace-nowrap">Fee (₹)</th>
+              <th class="py-3 px-3 whitespace-nowrap">Fee</th>
+              <th class="py-3 px-3 whitespace-nowrap">Currency</th>
               <th class="py-3 px-3 whitespace-nowrap">Payment Status</th>
               <th class="py-3 px-3 whitespace-nowrap">Payment Mode</th>
               <th class="py-3 px-3 whitespace-nowrap">Transaction Ref</th>
               <th class="py-3 px-3 whitespace-nowrap">Order ID</th>
+              <th class="py-3 px-3 whitespace-nowrap">Razorpay Pay ID</th>
+              <th class="py-3 px-3 whitespace-nowrap">Email Sent</th>
               <th class="py-3 px-3 whitespace-nowrap">Food Pref</th>
+              <th class="py-3 px-3 whitespace-nowrap">Dietary Details</th>
               <th class="py-3 px-3 whitespace-nowrap">Accommodation</th>
+              <th class="py-3 px-3 whitespace-nowrap">Accom Notes</th>
               <th class="py-3 px-3 whitespace-nowrap">Presenting Paper</th>
               <th class="py-3 px-3 whitespace-nowrap">CMT Paper ID</th>
               <th class="py-3 px-3 whitespace-nowrap">Paper Theme</th>
               <th class="py-3 px-3 whitespace-nowrap">Paper Title</th>
+              <th class="py-3 px-3 whitespace-nowrap">IP Address</th>
               <th class="py-3 px-3 whitespace-nowrap text-center">Action</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-slate-800/70 font-medium">
             <?php if (empty($registrations)): ?>
               <tr>
-                <td colspan="27" class="py-12 text-center text-slate-400">
+                <td colspan="34" class="py-12 text-center text-slate-400">
                   <div class="inline-flex items-center justify-center w-12 h-12 rounded-full bg-slate-800 mb-3 text-slate-500">
                     <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4"/>
@@ -648,6 +774,7 @@ $exportUrl = 'export.php?' . $exportQuery;
                   <td class="py-3 px-3 text-slate-500 whitespace-nowrap"><?php echo htmlspecialchars($reg['id']); ?></td>
                   <td class="py-3 px-3 font-mono font-bold text-amber-300 whitespace-nowrap"><?php echo htmlspecialchars($reg['registration_id']); ?></td>
                   <td class="py-3 px-3 text-slate-400 whitespace-nowrap"><?php echo htmlspecialchars(substr($reg['created_at'], 0, 16)); ?></td>
+                  <td class="py-3 px-3 text-slate-400 whitespace-nowrap"><?php echo htmlspecialchars(substr(adminVal($reg, 'updated_at', ''), 0, 16) ?: '—'); ?></td>
                   <td class="py-3 px-3 text-slate-300 whitespace-nowrap"><?php echo htmlspecialchars($reg['title'] ?: ''); ?></td>
                   <td class="py-3 px-3 font-bold text-white whitespace-nowrap"><?php echo htmlspecialchars($reg['full_name']); ?></td>
                   <td class="py-3 px-3 text-slate-300 whitespace-nowrap"><?php echo htmlspecialchars($reg['designation'] ?: '—'); ?></td>
@@ -661,7 +788,9 @@ $exportUrl = 'export.php?' . $exportQuery;
                   <td class="py-3 px-3 text-white max-w-[160px] truncate" title="<?php echo htmlspecialchars($reg['registration_category']); ?>"><?php echo htmlspecialchars($reg['registration_category']); ?></td>
                   <td class="py-3 px-3 whitespace-nowrap">
                     <?php $pt = strtolower(trim(adminVal($reg, 'participation_type', 'regular'))); ?>
-                    <?php if ($pt === 'paper_presentation' || $pt === 'paper'): ?>
+                    <?php if ($pt === 'idea_pitch'): ?>
+                      <span class="px-2 py-0.5 rounded-full bg-amber-950/80 text-amber-300 border border-amber-800 font-bold">Idea Pitch</span>
+                    <?php elseif ($pt === 'paper_presentation' || $pt === 'paper'): ?>
                       <span class="px-2 py-0.5 rounded-full bg-purple-950/80 text-purple-300 border border-purple-800 font-bold">Paper</span>
                     <?php elseif ($pt === 'stall' || $pt === 'exhibition'): ?>
                       <span class="px-2 py-0.5 rounded-full bg-blue-950/80 text-blue-300 border border-blue-800 font-bold">Stall</span>
@@ -670,6 +799,7 @@ $exportUrl = 'export.php?' . $exportQuery;
                     <?php endif; ?>
                   </td>
                   <td class="py-3 px-3 font-mono font-bold text-white whitespace-nowrap">₹ <?php echo number_format((float)$reg['fee_amount'], 2); ?></td>
+                  <td class="py-3 px-3 text-slate-300 font-mono whitespace-nowrap"><?php echo htmlspecialchars(adminVal($reg, 'currency', 'INR')); ?></td>
                   <td class="py-3 px-3 whitespace-nowrap">
                     <?php if ($isPaid): ?>
                       <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-950/80 text-emerald-300 border border-emerald-800">
@@ -688,7 +818,16 @@ $exportUrl = 'export.php?' . $exportQuery;
                   <td class="py-3 px-3 text-slate-300 whitespace-nowrap uppercase"><?php echo htmlspecialchars(adminVal($reg, 'payment_mode', '—')); ?></td>
                   <td class="py-3 px-3 font-mono text-emerald-400 max-w-[150px] truncate" title="<?php echo htmlspecialchars(adminVal($reg, 'transaction_ref', 'N/A')); ?>"><?php echo htmlspecialchars(adminVal($reg, 'transaction_ref', '—')); ?></td>
                   <td class="py-3 px-3 font-mono text-slate-400 max-w-[150px] truncate" title="<?php echo htmlspecialchars(adminVal($reg, 'payment_order_id', 'N/A')); ?>"><?php echo htmlspecialchars(adminVal($reg, 'payment_order_id', '—')); ?></td>
+                  <td class="py-3 px-3 font-mono text-slate-400 max-w-[140px] truncate" title="<?php echo htmlspecialchars(adminVal($reg, 'razorpay_payment_id', 'N/A')); ?>"><?php echo htmlspecialchars(adminVal($reg, 'razorpay_payment_id', '—')); ?></td>
+                  <td class="py-3 px-3 whitespace-nowrap">
+                    <?php if (!empty($reg['email_sent'])): ?>
+                      <span class="px-2 py-0.5 rounded-full bg-emerald-950/80 text-emerald-300 border border-emerald-800 font-bold">Yes</span>
+                    <?php else: ?>
+                      <span class="text-slate-500">No</span>
+                    <?php endif; ?>
+                  </td>
                   <td class="py-3 px-3 text-slate-300 whitespace-nowrap uppercase"><?php echo htmlspecialchars(adminVal($reg, 'food_preference', '—')); ?></td>
+                  <td class="py-3 px-3 text-slate-300 max-w-[140px] truncate" title="<?php echo htmlspecialchars(adminVal($reg, 'food_details', '')); ?>"><?php echo htmlspecialchars(adminVal($reg, 'food_details', '—')); ?></td>
                   <td class="py-3 px-3 whitespace-nowrap">
                     <?php $acc = strtoupper(trim(adminVal($reg, 'require_accommodation', 'NO'))); ?>
                     <?php if ($acc === 'YES'): ?>
@@ -697,6 +836,7 @@ $exportUrl = 'export.php?' . $exportQuery;
                       <span class="text-slate-500">No</span>
                     <?php endif; ?>
                   </td>
+                  <td class="py-3 px-3 text-slate-300 max-w-[140px] truncate" title="<?php echo htmlspecialchars(adminVal($reg, 'accommodation_notes', '')); ?>"><?php echo htmlspecialchars(adminVal($reg, 'accommodation_notes', '—')); ?></td>
                   <td class="py-3 px-3 whitespace-nowrap">
                     <?php $isPaper = strtoupper(trim(adminVal($reg, 'is_presenting_paper', 'NO'))); ?>
                     <?php if ($isPaper === 'YES'): ?>
@@ -708,6 +848,7 @@ $exportUrl = 'export.php?' . $exportQuery;
                   <td class="py-3 px-3 font-mono text-slate-300 whitespace-nowrap"><?php echo htmlspecialchars(adminVal($reg, 'cmt_paper_id', '—')); ?></td>
                   <td class="py-3 px-3 text-slate-300 max-w-[160px] truncate" title="<?php echo htmlspecialchars(adminVal($reg, 'paper_theme', '')); ?>"><?php echo htmlspecialchars(adminVal($reg, 'paper_theme', '—')); ?></td>
                   <td class="py-3 px-3 text-slate-300 max-w-[180px] truncate" title="<?php echo htmlspecialchars(adminVal($reg, 'paper_title', '')); ?>"><?php echo htmlspecialchars(adminVal($reg, 'paper_title', '—')); ?></td>
+                  <td class="py-3 px-3 text-slate-400 font-mono whitespace-nowrap"><?php echo htmlspecialchars(adminVal($reg, 'ip_address', '—')); ?></td>
                   <td class="py-3 px-3 text-center whitespace-nowrap">
                     <button type="button"
                             onclick='openDetailModal(<?php echo $regJson; ?>)'
