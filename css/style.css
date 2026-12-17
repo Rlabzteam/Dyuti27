@@ -7499,7 +7499,7 @@
      display: none !important;
    }
 
-   body > *:not(main) {
+   body>*:not(main) {
      display: none !important;
    }
 
@@ -7508,21 +7508,21 @@
      padding: 0 !important;
    }
 
-   main > div {
+   main>div {
      padding: 0 !important;
      margin: 0 !important;
      background: transparent !important;
      min-height: 0 !important;
    }
 
-   main > div > div {
+   main>div>div {
      max-width: 100% !important;
      padding: 0 !important;
      margin: 0 !important;
    }
 
    /* Hide all siblings of reg-step-success */
-   main > div > div > *:not(#reg-step-success) {
+   main>div>div>*:not(#reg-step-success) {
      display: none !important;
    }
 
@@ -7540,7 +7540,7 @@
      break-inside: avoid !important;
    }
 
-   #reg-step-success > div.print-receipt-card {
+   #reg-step-success>div.print-receipt-card {
      border: 2px solid #071A33 !important;
      box-shadow: none !important;
      padding: 16px 20px !important;
@@ -7901,6 +7901,7 @@
 
  /* ── REGISTRATION PAGE MOBILE ENHANCEMENTS (<640px) ── */
  @media (max-width: 639px) {
+
    /* Prevent iOS Safari auto-zoom on form inputs by ensuring minimum 16px font-size */
    #reg-step-form input,
    #reg-step-form select,
@@ -8020,13 +8021,118 @@
    #dyuti-award-modal {
      padding: 8px !important;
    }
+
    #dyuti-award-modal-box {
      max-width: 94vw !important;
      max-height: 90vh !important;
      border-radius: 16px !important;
    }
+
    #dyuti-award-modal-box img {
      max-height: calc(90vh - 100px) !important;
    }
  }
-
+
+ /* ── CROSS-PAGE RESPONSIVE FIXES (TABLET / SMALL-LAPTOP / 320PX MOBILE) ── */
+ .break-all {
+   word-break: break-all;
+   overflow-wrap: anywhere;
+ }
+
+ /* Keep Contact Us CTA aligned next to the menu toggle on 640px-1279px viewports */
+ @media (min-width: 640px) and (max-width: 1279px) {
+   header .navbar-container>nav+div {
+     margin-inline-start: auto;
+   }
+ }
+
+ /* Ensure mobile/tablet drawer stays within short or landscape viewports */
+ #mobile-drawer {
+   min-height: min(540px, 84dvh);
+   max-height: 92dvh;
+ }
+
+ /* Prevent footer 2-col link overlap on tablet & small-laptop, and tighten gap on 320px */
+ @media (min-width: 768px) and (max-width: 1279px) {
+   footer .md\:col-span-4>div.grid-cols-2 {
+     grid-template-columns: minmax(0, 1fr);
+   }
+ }
+
+ @media (max-width: 374px) {
+   footer .md\:col-span-4>div.grid-cols-2 {
+     column-gap: 0.75rem;
+   }
+ }
+
+ /* Keep Contact Us CTA completely inside the navbar pill on 1280px+ / TV viewports */
+ @media (min-width: 1280px) {
+   header .navbar-container {
+     min-width: 0;
+     max-width: 100%;
+   }
+
+   header .navbar-container nav {
+     min-inline-size: 0;
+     flex: 1 1 0%;
+     margin-inline: clamp(0.25rem, 0.7vw, 1rem);
+   }
+
+   header .navbar-container nav ul {
+     gap: clamp(0.18rem, 0.72vw, 1.15rem);
+   }
+
+   header .navbar-container nav ul a {
+     padding-inline: clamp(0.48rem, 0.58vw, 0.85rem);
+     font-size: clamp(12.5px, 0.88vw, 14.5px);
+   }
+
+   header .navbar-container a[href="contact.html"] {
+     white-space: nowrap;
+     flex-shrink: 0;
+     padding-inline: clamp(1.2rem, 1.55vw, 2.25rem);
+   }
+ }
+
+ @media (min-width: 1280px) and (max-width: 1439px) {
+   header .navbar-container {
+     padding-inline: 1.25rem;
+     gap: 0.75rem;
+   }
+ }
+
+ /* Runtime intrinsic fallback states triggered only if OS font scale / TV zoom overflows inline nav */
+ header .navbar-container.navbar-compact {
+   padding-inline: 1rem !important;
+   gap: 0.5rem !important;
+ }
+
+ header .navbar-container.navbar-compact nav {
+   margin-inline: 0.15rem !important;
+ }
+
+ header .navbar-container.navbar-compact nav ul {
+   gap: 0.15rem !important;
+ }
+
+ header .navbar-container.navbar-compact nav ul a {
+   padding-inline: 0.45rem !important;
+   font-size: 12px !important;
+ }
+
+ header .navbar-container.navbar-compact a[href="contact.html"] {
+   padding-inline: 1.05rem !important;
+   font-size: 13px !important;
+ }
+
+ header .navbar-container.navbar-collapsed nav[aria-label="Main Navigation"] {
+   display: none !important;
+ }
+
+ header .navbar-container.navbar-collapsed > nav + div {
+   margin-inline-start: auto !important;
+ }
+
+ header .navbar-container.navbar-collapsed > div:last-child {
+   display: flex !important;
+ }

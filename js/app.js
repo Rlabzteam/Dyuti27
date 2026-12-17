@@ -51,8 +51,56 @@ function initNavbar() {
     }
   }
 
+  function syncNavbarFit() {
+    const nav = headerContainer.querySelector('nav[aria-label="Main Navigation"]');
+    const navUl = nav ? nav.querySelector('ul') : null;
+    const cta = headerContainer.querySelector('a[href="contact.html"]');
+    if (!nav || !navUl) return;
+
+    headerContainer.classList.remove('navbar-compact', 'navbar-collapsed');
+
+    // Only measure inline nav fit when CSS displays the desktop nav
+    if (window.getComputedStyle(nav).display === 'none') return;
+
+    const hasOverflow = () => {
+      const barRect = headerContainer.getBoundingClientRect();
+      const navRect = nav.getBoundingClientRect();
+      const ulRect = navUl.getBoundingClientRect();
+      const ctaRect = cta ? cta.getBoundingClientRect() : null;
+      return (
+        headerContainer.scrollWidth > headerContainer.clientWidth + 1 ||
+        ulRect.width > navRect.width + 1 ||
+        ulRect.right > navRect.right + 1 ||
+        (ctaRect && (ctaRect.right > barRect.right - 6 || ctaRect.right > window.innerWidth - 2))
+      );
+    };
+
+    if (hasOverflow()) {
+      headerContainer.classList.add('navbar-compact');
+      if (hasOverflow()) {
+        headerContainer.classList.remove('navbar-compact');
+        headerContainer.classList.add('navbar-collapsed');
+      }
+    }
+  }
+
   window.addEventListener('scroll', updateNavbarScroll, { passive: true });
   updateNavbarScroll();
+
+  syncNavbarFit();
+  if (typeof ResizeObserver !== 'undefined') {
+    let fitRaf = 0;
+    const ro = new ResizeObserver(() => {
+      if (fitRaf) cancelAnimationFrame(fitRaf);
+      fitRaf = requestAnimationFrame(syncNavbarFit);
+    });
+    ro.observe(headerContainer);
+  } else {
+    window.addEventListener('resize', syncNavbarFit, { passive: true });
+  }
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(syncNavbarFit).catch(() => {});
+  }
 }
 
 /* ── 2. MOBILE MENU MODAL ── */
@@ -71,6 +119,7 @@ function initMobileMenu() {
     overlay.classList.add('open');
     overlay.classList.remove('opacity-0', 'pointer-events-none');
     overlay.classList.add('opacity-100', 'pointer-events-auto');
+    toggleBtn.setAttribute('aria-expanded', 'true');
     document.body.style.overflow = 'hidden';
   };
 
@@ -79,6 +128,7 @@ function initMobileMenu() {
     drawer.classList.add('opacity-0', 'pointer-events-none', 'scale-95');
     overlay.classList.remove('open', 'opacity-100', 'pointer-events-auto');
     overlay.classList.add('opacity-0', 'pointer-events-none');
+    toggleBtn.setAttribute('aria-expanded', 'false');
     document.body.style.overflow = '';
   };
 
