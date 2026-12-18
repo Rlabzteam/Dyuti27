@@ -3837,16 +3837,7 @@ function initAwardPopup() {
   const forceOpen = window.location.hash.toLowerCase().includes('award') ||
     window.location.search.toLowerCase().includes('award');
 
-  let isDismissed = false;
-  try {
-    isDismissed = sessionStorage.getItem('dyuti_award_modal_dismissed') === '1';
-  } catch (e) {}
-
-  // On call-for-papers.html, the flyer is already prominently featured as a dedicated section,
-  // so auto-open the popup on homepage visits (or when explicitly requested via #award).
-  const isCallForPapers = window.location.pathname.toLowerCase().includes('call-for-papers');
-
-  if (forceOpen || (!isDismissed && !isCallForPapers)) {
+  if (forceOpen) {
     setTimeout(() => {
       window.dyutiOpenAwardModal();
     }, 600);
