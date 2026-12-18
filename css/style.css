@@ -8136,3 +8136,12 @@
  header .navbar-container.navbar-collapsed > div:last-child {
    display: flex !important;
  }
+
+ /* Gallery lightbox viewer overlay & viewport-safe sizing */
+ #gallery-lightbox {
+   background-color: rgba(2, 6, 23, 0.9);
+ }
+
+ #gallery-lightbox #lightbox-img {
+   max-height: min(75dvh, 720px);
+ }
