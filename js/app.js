@@ -26,6 +26,7 @@ document.addEventListener('DOMContentLoaded', () => {
   initContactForm();
   initSmoothPageNavigation();
   initAwardPopup();
+  initSmartEmailLinks();
 });
 
 /* ── 1. NAVBAR SCROLL & FLOATING CONTROLLER ── */
@@ -3713,6 +3714,25 @@ function reinitializePageComponents() {
   initRegistrationForm();
   initRegistrationStatusTracker();
   initContactForm();
+  initSmartEmailLinks();
+}
+
+function initSmartEmailLinks() {
+  const links = document.querySelectorAll('a[data-mobile-mailto]');
+  if (!links.length) return;
+  const isMobileDevice =
+    /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent || '') ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  if (!isMobileDevice) return;
+
+  links.forEach(link => {
+    const mailtoHref = link.getAttribute('data-mobile-mailto');
+    if (mailtoHref) {
+      link.setAttribute('href', mailtoHref);
+      link.removeAttribute('target');
+      link.removeAttribute('rel');
+    }
+  });
 }
 
 /* ── 10. GLOBAL RESILIENT IMAGE FALLBACK HANDLERS ── */
